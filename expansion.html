@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Expansion des Raums · Lichtexperiment</title>
+<style>
+:root{color-scheme:dark;--bg:#0e1420;--panel:#171f2d;--edge:#303c50;--ink:#f0f4fb;--muted:#b3c0d3;--accent:#a9d8ff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,sans-serif}
+main{width:min(1360px,100%);margin:auto;padding:20px clamp(12px,3vw,36px) 36px}
+header,.toolbar,.navigation,.legend,.chart-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{justify-content:space-between;margin-bottom:12px}
+h1{font-size:clamp(25px,4vw,36px);letter-spacing:-.04em;margin:0}
+h2{font-size:16px;margin:0}
+p{margin:4px 0;color:var(--muted)}
+button,input,select{font:inherit}
+button,input[type=number]{background:#222e41;color:var(--ink);border:1px solid #53637b;border-radius:6px;padding:6px 10px}
+button{cursor:pointer}
+button:hover:enabled{background:#32435d}
+button:disabled{opacity:.5;cursor:default}
+button.primary{background:#b4dcff;color:#111e2c;font-weight:700}
+button.primary:hover:enabled{background:#d0e9ff}
+button:focus-visible,input:focus-visible{outline:2px solid #f7ce70;outline-offset:3px}
+input[type=number]{width:70px;text-align:right}
+input[type=range],input[type=checkbox]{accent-color:#a9d8ff}
+.toolbar{padding:10px 0 14px;column-gap:18px}
+.toolbar label{display:flex;align-items:center;gap:6px}
+.panel{background:var(--panel);border:1px solid var(--edge);border-radius:12px;overflow:hidden}
+.sky{display:block;width:100%;height:218px;background:#0a101d;cursor:grab;touch-action:pan-y}
+.sky:active{cursor:grabbing}
+.navigation{padding:10px 12px;border-top:1px solid var(--edge)}
+.navigation input[type=range]{width:100%;min-width:45px}
+.navigation label{display:flex;flex:1 1 190px;align-items:center;gap:8px;white-space:nowrap}
+.navigation output{font-variant-numeric:tabular-nums;min-width:5ch}
+.legend{padding:0 12px 10px;color:var(--muted);gap:8px 18px;font-size:13px}
+.legend span{white-space:nowrap}
+.dot{color:#a9d8ff}.dash{color:#c3ab8d}
+.chart-head{justify-content:space-between;margin:15px 0 8px}
+.charts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+figure{margin:0;padding:10px 10px 3px}
+figcaption{font-weight:650;padding-left:4px}
+.charts canvas{width:100%;height:156px;display:block}
+.signals{display:flex;flex-wrap:wrap;gap:7px;margin:0 0 8px}
+.signals label{border:1px solid var(--edge);border-radius:6px;padding:4px 7px;font-size:13px}
+.signals label.active{border-color:var(--signal);color:var(--signal)}
+.signals input{margin:0 4px 0 0;vertical-align:-2px}
+details{margin-top:12px;padding:10px 12px}
+summary{cursor:pointer;font-weight:650}
+details p{max-width:95ch;margin:8px 0}
+@media(max-width:750px){.charts{grid-template-columns:1fr}.sky{height:205px}}
+</style>
+<main>
+<header><h1>Expansion des Raums</h1><h2 id="readout" aria-live="polite"></h2></header>
+<div class="toolbar">
+  <button class="primary" id="step">Nächste Runde</button>
+  <button id="play">Automatisch</button>
+  <button id="reset">Neustart</button>
+  <label>Anfangsabstand <input id="distance" type="number" min="1" max="10" step="1" value="1" required></label>
+  <label>Ausdehnungsfaktor <input id="factor" type="number" min="1" max="3" step="0.1" value="2" required></label>
+  <label>Lichtschritte pro Runde <input id="speed" type="number" min="1" max="20" step="1" value="2" required></label>
+</div>
+<section class="panel" aria-label="Galaxien und Lichtsignale">
+  <canvas class="sky" id="sky" role="img" aria-label="Galaxienabstand und farbige Lichtspuren von B nach A"></canvas>
+  <div class="navigation">
+    <label>Zoom <input id="zoom" type="range" min="-73" max="8" value="0" aria-label="Zoomfaktor"><output id="zoomValue"></output></label>
+    <label>Ausschnitt <input id="pan" type="range" min="0" max="10000" value="0" aria-label="Horizontaler Ausschnitt"></label>
+    <button id="goA">Zu A</button><button id="goB">Zu B</button><button id="home">Startmaßstab</button>
+  </div>
+  <div class="legend">
+    <span><b class="dot">●</b> Galaxie</span>
+    <span><b class="dash">│</b> Raummarkierung</span>
+    <span>●━ Lichtspur und Front</span><span>◆ Ankunft bei A</span><span id="tickLabel"></span>
+  </div>
+</section>
+<div class="chart-head">
+  <h2>Signale nach Senderunde</h2>
+</div>
+<div class="signals" id="signals" aria-label="Angezeigte Signale"></div>
+<div class="charts">
+  <figure class="panel"><figcaption>Galaxienabstand</figcaption><canvas id="distanceChart" role="img" aria-label="Galaxienabstand nach Runde"></canvas></figure>
+  <figure class="panel"><figcaption>Vom Licht zurückgelegte Strecke</figcaption><canvas id="travelChart" role="img" aria-label="Zurückgelegte Lichtstrecke je Signal und Runde"></canvas></figure>
+  <figure class="panel"><figcaption>Reststrecke bis A</figcaption><canvas id="remainingChart" role="img" aria-label="Reststrecke bis A je Signal und Runde"></canvas></figure>
+</div>
+<details class="panel">
+  <summary>Modellregeln</summary>
+  <p>Zu Beginn jeder Runde sendet B ein Signal in Richtung A, wo wir beobachten. Das Modell rechnet zunächst die Ausdehnung um den Faktor <i>q</i> und zieht dann für jedes unterwegs befindliche Signal bis zu <i>c</i> Raumeinheiten Lichtweg ab. Der Abstand folgt Dₙ = q · Dₙ₋₁. Aus der Reststrecke R zu Rundenbeginn wird R′ = max(0, q · R − c). Bei R′ = 0 ist das Signal angekommen.</p>
+  <p>Die Lichtspur reicht am Rundenende von B bis zur Front im gedehnten Raum. Das mittlere Diagramm summiert die tatsächlich ausgeführten Lichtschritte bis zur Ankunft. Die Ausdehnung kann deshalb die sichtbare Spur verlängern, ohne die aufsummierte Lichtstrecke zu erhöhen. Der Diamant bei A zeigt, dass uns ein Lichtsignal von B erreicht hat.</p>
+  <p>Bei Anfangsabstand 2, Faktor 2 und zwei Lichtschritten bleiben dem ersten Signal nach Runde 1 noch 2 RE. Dieser Wert bleibt in späteren Runden gleich. Dem zweiten Signal bleiben nach Runde 2 noch 6 RE, danach wächst seine Reststrecke weiter. Das Modell verwendet feste, diskrete Schritte in einer Raumdimension.</p>
+</details>
+</main>
+<script>
+'use strict';
+const maxRound = 20;
+const colors = ['#ffce70','#7ee5d2','#ff9eb0','#bcaaff','#81c9ff','#aee48a'];
+const get = id => document.getElementById(id);
+const fmt = new Intl.NumberFormat('de-DE',{maximumFractionDigits:2});
+const number = value => fmt.format(value);
+
+function simulate({distance, factor, speed}, lastRound) {
+  const distances = [distance];
+  const signals = [];
+  for (let round = 1; round <= lastRound; round++) {
+    signals.push({sent:round, arrived:null, remaining:distance, travel:0,
+      history:[{round:round-1, remaining:distance, travel:0}]});
+    for (const signal of signals) {
+      if (signal.arrived === null) {
+        const expandedRemaining = factor * signal.remaining;
+        const walk = Math.min(speed, expandedRemaining);
+        signal.travel += walk;
+        signal.remaining = expandedRemaining - walk;
+        if (signal.remaining === 0) signal.arrived = round;
+      }
+      signal.history.push({round, remaining:signal.remaining, travel:signal.travel});
+    }
+    distance *= factor;
+    distances.push(distance);
+  }
+  return {distance, distances, signals};
+}
+
+const selected = new Set([1,2,3,4]);
+const options = ['distance','factor','speed'].map(get);
+const signalsHost = get('signals');
+const sky = get('sky');
+const pan = get('pan');
+const zoom = get('zoom');
+let round = 0;
+let origin = 0;
+let timer = null;
+let drag = null;
+let model;
+
+function params() {
+  const [distance, factor, speed] = options.map(input => input.valueAsNumber);
+  return {distance, factor, speed};
+}
+function color(sent) { return colors[(sent-1) % colors.length]; }
+function pixels() { return 96 * 2 ** (+zoom.value / 2); }
+function panLimit() { return Math.max(0, model.distance - (sky.clientWidth-64) / (2*pixels())); }
+function setOrigin(value) { origin = Math.max(0,Math.min(panLimit(),value)); }
+
+function surface(canvas) {
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  const dpr = window.devicePixelRatio || 1;
+  if (canvas.width !== Math.round(w*dpr)) canvas.width = Math.round(w*dpr);
+  if (canvas.height !== Math.round(h*dpr)) canvas.height = Math.round(h*dpr);
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,w,h);
+  ctx.lineWidth = 1;
+  ctx.font = '12px system-ui';
+  ctx.textAlign = 'left';
+  return {ctx,w,h};
+}
+function line(ctx,x1,y1,x2,y2) {
+  ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(x2,y2); ctx.stroke();
+}
+function nice(value) {
+  const power = 10 ** Math.floor(Math.log10(value));
+  return ([1,2,5,10].find(step => step * power >= value)) * power;
+}
+function drawSky() {
+  const {ctx,w,h} = surface(sky);
+  const unit = pixels();
+  const x = value => 32+(value-origin)*unit;
+  const y = 52;
+  const stride = nice(Math.max(1,9/unit));
+  const left = Math.max(0, Math.ceil((origin-32/unit)/stride)*stride);
+  const right = Math.min(model.distance,origin+(w-32)/unit);
+  ctx.strokeStyle = '#516581';
+  line(ctx,Math.max(0,x(0)),y,Math.min(w,x(model.distance)),y);
+  ctx.strokeStyle = '#c3ab8d';
+  for(let value=left;value<=right;value+=stride) line(ctx,x(value),y-6,x(value),y+6);
+  for(const [name,position] of [['A',0],['B',model.distance]]) {
+    const px=x(position);
+    ctx.fillStyle='#a9d8ff';
+    if(px<12 || px>w-12) {
+      ctx.textAlign=px<12?'left':'right';
+      ctx.fillText(px<12?'← '+name:name+' →',px<12?12:w-12,name==='B'?38:20);
+      continue;
+    }
+    ctx.beginPath(); ctx.arc(px,y,7,0,2*Math.PI); ctx.fill();
+    ctx.textAlign='center'; ctx.fillText(name,px,y-14);
+  }
+  const visible = model.signals.filter(signal => selected.has(signal.sent));
+  visible.forEach((signal,index) => {
+    const py = 76+index*(Math.min(21,(h-125)/Math.max(1,visible.length)));
+    const front = x(signal.remaining);
+    const source = x(model.distance);
+    ctx.strokeStyle=ctx.fillStyle=color(signal.sent);
+    ctx.lineWidth=2;
+    if(source>=0 && front<=w) line(ctx,Math.max(0,front),py,Math.min(w,source),py);
+    if(front>=4 && front<=w-4) {
+      if(signal.arrived !== null) {
+        ctx.beginPath(); ctx.moveTo(front,py-5); ctx.lineTo(front+5,py);
+        ctx.lineTo(front,py+5); ctx.lineTo(front-5,py); ctx.closePath(); ctx.fill();
+      } else {
+        ctx.beginPath(); ctx.arc(front,py,4,0,2*Math.PI); ctx.fill();
+      }
+    }
+  });
+  const units=nice(Math.min(60,(w-54)/4)/unit);
+  const bar=units*unit;
+  ctx.textAlign='left'; ctx.strokeStyle=ctx.fillStyle='#e2ecfa'; ctx.lineWidth=1;
+  line(ctx,22,h-19,22+bar,h-19);
+  line(ctx,22,h-23,22,h-15); line(ctx,22+bar,h-23,22+bar,h-15);
+  ctx.fillText(number(units)+' RE',22,h-29);
+  ctx.textAlign='right';
+  ctx.fillText('Sichtbare Breite '+number(w/unit)+' RE',w-14,h-15);
+  get('tickLabel').textContent='Strichabstand '+number(stride)+' RE';
+  get('zoomValue').value=(unit/96).toLocaleString('de-DE',{maximumSignificantDigits:3})+'×';
+  const limit=panLimit();
+  pan.disabled=limit===0;
+  pan.value=limit ? origin/limit*10000 : 0;
+  pan.setAttribute('aria-valuetext',number(origin)+' RE rechts von A');
+}
+
+function drawChart(id,key) {
+  const {ctx,w,h}=surface(get(id));
+  const lines=key==='distance'
+    ? [{ink:'#a9d8ff', samples:model.distances.map((value,round)=>({round,[key]:value}))}]
+    : model.signals.filter(signal=>selected.has(signal.sent))
+        .map(signal=>({ink:color(signal.sent),samples:signal.history}));
+  const maxY=Math.max(1,...lines.flatMap(series=>series.samples.map(sample=>sample[key])));
+  const step=nice(maxY/3);
+  const top=Math.max(step,Math.ceil(maxY/step)*step);
+  const axisFormat=new Intl.NumberFormat('de-DE',{notation:top>=10000?'compact':'standard',maximumFractionDigits:1});
+  const left=Math.max(39,ctx.measureText(axisFormat.format(top)).width+12);
+  const bottom=h-29;
+  const y=value=>bottom-(bottom-20)*value/top;
+  const finalRound=Math.max(4,round);
+  const x=value=>left+(w-left-14)*value/finalRound;
+  ctx.fillStyle='#b3c0d3'; ctx.fillText('RE',5,13);
+  ctx.textAlign='right';
+  for(let value=0;value<=top+step/100;value+=step) {
+    ctx.strokeStyle='#354156'; line(ctx,left,y(value),w-14,y(value));
+    ctx.fillText(axisFormat.format(value),left-6,y(value)+4);
+  }
+  ctx.textAlign='center';
+  for(let value=0;value<=finalRound;value+=Math.ceil(finalRound/5)) ctx.fillText(value,x(value),bottom+15);
+  ctx.fillText('Runde',w/2,h-1);
+  function paint(series) {
+    ctx.strokeStyle=ctx.fillStyle=series.ink;
+    ctx.lineWidth=2;
+    ctx.beginPath();
+    series.samples.forEach((sample,index)=>{
+      const px=x(sample.round),py=y(sample[key]);
+      if(index===0) ctx.moveTo(px,py); else ctx.lineTo(px,py);
+    });
+    ctx.stroke();
+    for(const sample of series.samples) {
+      ctx.beginPath(); ctx.arc(x(sample.round),y(sample[key]),2.4,0,2*Math.PI); ctx.fill();
+    }
+  }
+  for(const series of lines) paint(series);
+}
+
+function addSignalToggle(sent) {
+  const label=document.createElement('label');
+  label.style.setProperty('--signal',color(sent));
+  const input=document.createElement('input');
+  input.type='checkbox';
+  input.checked=selected.has(sent);
+  const caption=document.createElement('span');
+  label.append(input,caption);
+  signalsHost.append(label);
+  input.onchange=()=>{
+    if(input.checked) selected.add(sent); else selected.delete(sent);
+    label.classList.toggle('active',input.checked);
+    drawAll();
+  };
+}
+function updateSignals() {
+  const count=Math.max(4,round);
+  while(signalsHost.children.length>count) signalsHost.lastElementChild.remove();
+  while(signalsHost.children.length<count) addSignalToggle(signalsHost.children.length+1);
+  Array.from(signalsHost.children).forEach((label,index)=>{
+    const signal=model.signals[index];
+    const prior=signal?.history.at(-2);
+    let status='wartet auf Sendung';
+    if(signal && signal.arrived !== null) status='angekommen in R'+signal.arrived;
+    else if(signal) {
+      const change=signal.remaining-prior.remaining;
+      const trend=Math.abs(change)<1e-8?' =':change>0?' ↑':' ↓';
+      status=number(signal.remaining)+' RE bis A'+trend;
+    }
+    label.lastChild.textContent='R'+(index+1)+' · '+status;
+    label.firstChild.checked=selected.has(index+1);
+    label.classList.toggle('active',label.firstChild.checked);
+  });
+}
+function drawAll() {
+  drawSky();
+  drawChart('distanceChart','distance');
+  drawChart('travelChart','travel');
+  drawChart('remainingChart','remaining');
+}
+function update() {
+  model=simulate(params(),round);
+  setOrigin(origin);
+  get('readout').textContent='Runde '+round+' / '+maxRound+' · '+number(model.distance)+' RE Abstand';
+  get('step').disabled=round>=maxRound;
+  get('play').disabled=round>=maxRound;
+  updateSignals();
+  drawAll();
+}
+function stop() {
+  clearInterval(timer); timer=null;
+  get('play').textContent='Automatisch';
+}
+function advance() {
+  if(round>=maxRound || !options.every(input=>input.checkValidity())) return;
+  round++;
+  if(round===maxRound) stop();
+  update();
+}
+function reset() {
+  stop();
+  if(!options.every(input=>input.reportValidity())) return;
+  round=0;
+  origin=0;
+  update();
+}
+get('step').onclick=advance;
+get('play').onclick=()=>{
+  if(timer) { stop(); return; }
+  if(!options.every(input=>input.reportValidity())) return;
+  get('play').textContent='Pause';
+  timer=setInterval(advance,1000);
+  advance();
+};
+get('reset').onclick=()=>{
+  zoom.value=0;
+  reset();
+};
+for(const input of options) {
+  input.oninput=stop;
+  input.onchange=reset;
+}
+zoom.oninput=()=>{setOrigin(origin);drawSky();};
+pan.oninput=()=>{setOrigin(panLimit()*pan.value/10000);drawSky();};
+get('goA').onclick=()=>{setOrigin(0);drawSky();};
+get('goB').onclick=()=>{setOrigin(panLimit());drawSky();};
+get('home').onclick=()=>{zoom.value=0;setOrigin(0);drawSky();};
+sky.onpointerdown=event=>{
+  if(event.button!==0) return;
+  drag={x:event.clientX,origin};
+  sky.setPointerCapture(event.pointerId);
+};
+sky.onpointermove=event=>{
+  if(!drag) return;
+  setOrigin(drag.origin+(drag.x-event.clientX)/pixels());
+  drawSky();
+};
+sky.onlostpointercapture=()=>{drag=null;};
+sky.onwheel=event=>{
+  const delta=event.deltaX || (event.shiftKey ? event.deltaY : 0);
+  if(!delta) return;
+  event.preventDefault();
+  setOrigin(origin+delta*(event.deltaMode===1?16:event.deltaMode===2?sky.clientWidth:1)/pixels());
+  drawSky();
+};
+reset();
+new ResizeObserver(()=>{setOrigin(origin); drawAll();}).observe(sky);
+</script>
+</html>
