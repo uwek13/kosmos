@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Der Dopplereffekt – p5.js-Modellierung</title>
+  <script src="https://cdn.jsdelivr.net/npm/p5@1.11.3/lib/p5.min.js"></script>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #172235;
+      --muted: #526174;
+      --line: #d7e0eb;
+      --blue: #1769aa;
+      --pale: #f3f7fb;
+      --orange: #e58428;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 28px 18px 36px;
+      background: #edf2f7;
+      color: var(--ink);
+      font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+    main { max-width: 1060px; margin: 0 auto; }
+    h1 { margin: 0 0 6px; font-size: clamp(1.7rem, 3vw, 2.25rem); }
+    .intro { margin: 0 0 20px; color: var(--muted); }
+    .card {
+      overflow: hidden;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: white;
+      box-shadow: 0 8px 26px #14253c0c;
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px 22px;
+      align-items: end;
+      padding: 17px 20px;
+      border-bottom: 1px solid var(--line);
+      background: #fbfdff;
+    }
+    fieldset { display: flex; gap: 8px; padding: 0; margin: 0; border: 0; }
+    legend, .slider-label { display: block; margin-bottom: 6px; font-size: .88rem; font-weight: 700; }
+    button {
+      min-height: 40px;
+      padding: 8px 13px;
+      border: 1px solid #b9c9d9;
+      border-radius: 8px;
+      background: white;
+      color: var(--ink);
+      font: inherit;
+      cursor: pointer;
+    }
+    button:hover { border-color: var(--blue); }
+    button[aria-pressed="true"] { border-color: var(--blue); background: #e9f3fc; color: #0e548d; font-weight: 700; }
+    button:focus-visible, input:focus-visible { outline: 3px solid #77b8ef; outline-offset: 2px; }
+    .actions { display: flex; gap: 8px; }
+    .actions button:first-child { background: var(--blue); border-color: var(--blue); color: white; }
+    .speed { min-width: 220px; flex: 1 1 240px; }
+    input[type="range"] { display: block; width: 100%; accent-color: var(--blue); }
+    output { display: block; color: var(--muted); font-size: .88rem; }
+    #canvas-wrap { width: 100%; background: #fff; }
+    #canvas-wrap canvas { display: block; width: 100% !important; height: auto !important; }
+    .caption {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 12px 24px;
+      padding: 17px 20px 19px;
+      border-top: 1px solid var(--line);
+      color: var(--muted);
+      font-size: .94rem;
+    }
+    .caption p { margin: 0; }
+    .caption strong { color: var(--ink); }
+    .key { display: inline-block; width: 12px; height: 12px; margin-right: 6px; border-radius: 50%; background: var(--orange); vertical-align: -1px; }
+    @media (max-width: 600px) {
+      body { padding: 18px 10px 24px; }
+      .controls { padding: 14px; }
+      .controls > * { width: 100%; }
+      fieldset { flex-wrap: wrap; }
+      .actions button { flex: 1; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Der Dopplereffekt</h1>
+    <p class="intro">Vergleiche die Wellenfronten einer ruhenden und einer bewegten Quelle.</p>
+
+    <section class="card" aria-label="Interaktive Dopplereffekt-Modellierung">
+      <div class="controls">
+        <fieldset>
+          <legend>Bewegung der Quelle</legend>
+          <button id="rest" type="button" aria-pressed="true">Quelle ruht</button>
+          <button id="move" type="button" aria-pressed="false">Quelle bewegt sich</button>
+        </fieldset>
+        <div class="speed" id="speed-control" hidden>
+          <label class="slider-label" for="source-speed">Geschwindigkeit der Quelle</label>
+          <input id="source-speed" type="range" min="10" max="55" value="35" step="5">
+          <output id="speed-value" for="source-speed">35 % der Wellengeschwindigkeit</output>
+        </div>
+        <div class="actions">
+          <button id="pause" type="button">Pause</button>
+          <button id="reset" type="button">Neu starten</button>
+        </div>
+      </div>
+      <div id="canvas-wrap" aria-label="Darstellung der sich ausbreitenden Wellenfronten"></div>
+      <div class="caption">
+        <p><span class="key"></span><strong>Quelle:</strong> Der orange Punkt sendet in gleichen Zeitabständen Wellen aus.</p>
+        <p><strong>Wellenfronten:</strong> Jeder Kreis zeigt, wo sich eine ausgesandte Welle gerade befindet.</p>
+        <p><strong>Beobachtung:</strong> Vor der bewegten Quelle liegen die Wellenfronten dichter, hinter ihr weiter auseinander.</p>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const waveSpeed = 105;       // Pixel pro Modellsekunde
+    const emissionPeriod = 0.72; // gleiche Zeitabstände zwischen den Wellen
+    const maxWaveAge = 5.2;
+
+    let moving = false;
+    let running = true;
+    let simTime = 0;
+    let nextEmission = 0;
+    let sourceX = 0;
+    let sourceY = 0;
+    let startX = 0;
+    let endX = 0;
+    let sourceSpeed = 36.75;
+    let waves = [];
+    let lastTimestamp = 0;
+
+    const sketch = (p) => {
+      p.setup = () => {
+        const c = p.createCanvas(document.getElementById('canvas-wrap').clientWidth, 450);
+        c.parent('canvas-wrap');
+        p.pixelDensity(Math.min(window.devicePixelRatio || 1, 2));
+        resetSimulation();
+        bindControls();
+        p.textFont('system-ui, -apple-system, Segoe UI, sans-serif');
+      };
+
+      p.draw = () => {
+        p.background(250, 252, 255);
+        const now = p.millis();
+        const dt = lastTimestamp ? Math.min((now - lastTimestamp) / 1000, 0.05) : 0;
+        lastTimestamp = now;
+        if (running) advance(dt);
+        drawScene();
+      };
+
+      p.windowResized = () => {
+        const oldWidth = p.width;
+        const nextWidth = document.getElementById('canvas-wrap').clientWidth;
+        if (nextWidth > 0 && nextWidth !== oldWidth) {
+          const ratio = nextWidth / oldWidth;
+          p.resizeCanvas(nextWidth, 450);
+          startX *= ratio;
+          endX *= ratio;
+          sourceX *= ratio;
+          waves.forEach(w => w.x *= ratio);
+        }
+      };
+
+      function resetSimulation() {
+        simTime = 0;
+        nextEmission = 0;
+        sourceY = p.height * 0.52;
+        startX = moving ? p.width * 0.28 : p.width * 0.5;
+        endX = moving ? p.width * 0.72 : startX;
+        sourceX = startX;
+        waves = [];
+        lastTimestamp = 0;
+        emitWave();
+      }
+
+      function emitWave() {
+        waves.push({ x: sourceX, y: sourceY, born: simTime });
+        nextEmission = simTime + emissionPeriod;
+      }
+
+      function advance(dt) {
+        simTime += dt;
+        if (moving && sourceX < endX) sourceX = Math.min(endX, sourceX + sourceSpeed * dt);
+        if (simTime >= nextEmission && simTime < maxWaveAge + 2.5) emitWave();
+        waves = waves.filter(w => simTime - w.born < maxWaveAge);
+      }
+
+      function drawScene() {
+        const left = 34, right = p.width - 34;
+        const axisY = sourceY;
+
+        // Propagation axis, making the front/back wavelength spacing easy to compare.
+        p.stroke(218, 227, 237);
+        p.strokeWeight(1);
+        p.line(left, axisY, right, axisY);
+        p.noStroke();
+
+        waves.forEach((w, index) => {
+          const age = Math.max(0, simTime - w.born);
+          const radius = waveSpeed * age;
+          const alpha = p.map(age, 0, maxWaveAge, 210, 38, true);
+          p.noFill();
+          p.stroke(36, 119, 181, alpha);
+          p.strokeWeight(index === waves.length - 1 ? 2.5 : 1.8);
+          p.circle(w.x, w.y, radius * 2);
+          // Small markers show where each circular front crosses the propagation axis.
+          if (radius > 4) {
+            p.noStroke();
+            p.fill(36, 119, 181, alpha);
+            p.circle(w.x - radius, w.y, 5);
+            p.circle(w.x + radius, w.y, 5);
+          }
+        });
+
+        p.noStroke();
+        p.fill(93, 107, 125);
+        p.textSize(13);
+        p.textAlign(p.LEFT, p.TOP);
+        p.text('Ausbreitungsrichtung der Wellen', left, 16);
+        p.stroke(93, 107, 125);
+        p.strokeWeight(1.5);
+        p.line(left, 42, left + 210, 42);
+        p.line(left + 210, 42, left + 202, 37);
+        p.line(left + 210, 42, left + 202, 47);
+        p.noStroke();
+
+        if (moving) {
+          p.fill(42, 54, 72);
+          p.textAlign(p.LEFT, p.BOTTOM);
+          p.text('hinter der Quelle', left, axisY - 13);
+          p.textAlign(p.RIGHT, p.BOTTOM);
+          p.text('vor der Quelle', right, axisY - 13);
+          p.fill(93, 107, 125);
+          p.textAlign(p.CENTER, p.TOP);
+          p.text(sourceX >= endX ? 'Quelle hat angehalten' : 'Bewegungsrichtung der Quelle  →', p.width / 2, axisY + 36);
+        } else {
+          p.fill(42, 54, 72);
+          p.textAlign(p.CENTER, p.TOP);
+          p.text('Alle Wellenfronten haben denselben Mittelpunkt.', p.width / 2, axisY + 36);
+        }
+
+        // Source marker and short motion trail.
+        if (moving && sourceX < endX) {
+          p.stroke(229, 132, 40, 100);
+          p.strokeWeight(2);
+          p.line(sourceX - 18, sourceY, sourceX - 6, sourceY);
+        }
+        p.noStroke();
+        p.fill(229, 132, 40);
+        p.circle(sourceX, sourceY, 18);
+        p.fill(255);
+        p.circle(sourceX, sourceY, 5);
+        p.fill(42, 54, 72);
+        p.textAlign(p.CENTER, p.BOTTOM);
+        p.text('Quelle', sourceX, sourceY - 15);
+
+        p.fill(93, 107, 125);
+        p.textAlign(p.RIGHT, p.BOTTOM);
+        p.text('Wellengeschwindigkeit bleibt gleich', right, p.height - 14);
+      }
+
+      function bindControls() {
+        const restButton = document.getElementById('rest');
+        const moveButton = document.getElementById('move');
+        const pauseButton = document.getElementById('pause');
+        const speedSlider = document.getElementById('source-speed');
+        const speedValue = document.getElementById('speed-value');
+
+        restButton.addEventListener('click', () => setMode(false));
+        moveButton.addEventListener('click', () => setMode(true));
+        document.getElementById('reset').addEventListener('click', () => {
+          running = true;
+          pauseButton.textContent = 'Pause';
+          resetSimulation();
+        });
+        pauseButton.addEventListener('click', () => {
+          running = !running;
+          pauseButton.textContent = running ? 'Pause' : 'Weiter';
+        });
+        speedSlider.addEventListener('input', () => {
+          const percent = Number(speedSlider.value);
+          sourceSpeed = waveSpeed * percent / 100;
+          speedValue.textContent = `${percent} % der Wellengeschwindigkeit`;
+        });
+
+        function setMode(isMoving) {
+          moving = isMoving;
+          restButton.setAttribute('aria-pressed', String(!moving));
+          moveButton.setAttribute('aria-pressed', String(moving));
+          document.getElementById('speed-control').hidden = !moving;
+          running = true;
+          pauseButton.textContent = 'Pause';
+          resetSimulation();
+        }
+      }
+    };
+
+    new p5(sketch);
+  </script>
+</body>
+</html>
